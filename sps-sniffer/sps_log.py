@@ -56,9 +56,17 @@ def capture(port, out, baud):
 
 
 def read_frames(path):
-    """Yield (ms, can_id, data) for each frame line in a log file."""
+    """Yield (ms, can_id, data) for each frame line in a log file.
+
+    Notes added from the phone ("# note <ms> <text>") come through as
+    (None, None, text).
+    """
     with open(path) as f:
         for line in f:
+            if line.startswith("# note"):
+                parts = line.split(maxsplit=3)
+                yield None, None, parts[3].strip() if len(parts) > 3 else ""
+                continue
             parts = line.split()
             if len(parts) < 3 or parts[0].startswith("#"):
                 continue
@@ -74,6 +82,9 @@ def messages(frames):
     """Reassemble ISO-TP messages. Yields (ms, can_id, payload, is_diagnostic)."""
     pending = {}  # can_id -> (ms of first frame, total length, bytes so far)
     for ms, can_id, data in frames:
+        if can_id is None:  # a note
+            yield ms, can_id, data, False
+            continue
         if not 0x700 <= can_id <= 0x7FF or not data:
             yield ms, can_id, data, False
             continue
@@ -132,6 +143,9 @@ def describe(p):
 def decode(path, show_time):
     first_ms = None
     for ms, can_id, payload, diagnostic in messages(read_frames(path)):
+        if can_id is None:
+            print(f"\n---- {payload}")
+            continue
         first_ms = ms if first_ms is None else first_ms
         when = f"{(ms - first_ms) / 1000:9.3f}  " if show_time else ""
         hex_bytes = " ".join(f"{b:02X}" for b in payload)

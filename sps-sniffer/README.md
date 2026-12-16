@@ -1,13 +1,20 @@
 # Recording the Revo SPS with a LilyGO T-2CAN
 
-This setup records the CAN traffic on the OBD port while the Revo SPS changes mode, then decodes it into labelled diagnostic messages. The board runs in listen-only mode: it never transmits or acknowledges anything, so it can't change anything on the car.
+This setup records the CAN traffic on the OBD port while the Revo SPS changes mode, and decodes it into labelled diagnostic messages. In the car the board runs listen-only: it never transmits or acknowledges anything, so it can't change anything on the car.
+
+You can read it two ways:
+
+- **On your phone:** the board makes its own Wi-Fi network and serves a page with a live, decoded view, notes and a log download. No app needed.
+- **On a laptop:** over USB, with `sps_log.py`.
 
 ## What you need
 
-- A LilyGO T-2CAN. This needs the standard version: the T-2CAN-FD uses different chips and won't run this sketch.
+- A LilyGO T-2CAN. It must be the standard version: the T-2CAN-FD uses different chips and won't run this sketch.
 - An OBD-II Y-splitter (one male plug, two female sockets) with all 16 pins wired.
 - An OBD-II male breakout or pigtail, to wire the splitter to the board's screw terminals.
-- A laptop with a USB-C cable, the Arduino IDE, and Python 3 with `pip install pyserial`.
+- A computer with the Arduino IDE, once, to flash the board.
+- For phone use: a USB power bank and a USB-C cable to power the board.
+- For laptop use: Python 3 with `pip install pyserial`.
 - A multimeter, for the termination check.
 
 ## Wiring
@@ -18,8 +25,9 @@ This setup records the CAN traffic on the OBD port while the Revo SPS changes mo
 | 14 | CAN-L | CAN2 L |
 | 5 | Signal ground | CAN2 GND |
 
-- Power the board from the laptop's USB and leave OBD pin 16 (+12 V) off the board. The SPS gets its power from its own socket on the splitter.
-- CAN2 is the channel on the ESP32-S3's built-in CAN controller, the one the sketch uses. Check the terminal labels against LilyGO's pin map for your board revision.
+- **Power:** power the board over USB, from the power bank or the laptop. Leave OBD pin 16 (+12 V) off the board; the SPS gets its power from its own socket on the splitter.
+  - The board also accepts 12–24 V on its DC input. With the engine off a car sits at about 12.0–12.6 V, at the bottom of that range, which is why USB is the safer choice.
+- **Channel:** CAN2 is the channel on the ESP32-S3's built-in CAN controller, the one the sketch uses. Check the terminal labels against LilyGO's pin map for your board revision.
 
 ### Termination
 
@@ -34,10 +42,24 @@ A CAN bus needs 120 Ω at each end. Check before connecting:
 ## Flashing the board
 
 1. In the Arduino IDE, open Boards Manager and install **esp32** by Espressif.
-2. Open `sps_sniffer/sps_sniffer.ino` and select the board **ESP32S3 Dev Module**, then upload.
-3. Open Serial Monitor at 115200 baud. You should see `# sps_sniffer ready: 500 kbit/s, listen-only`.
+2. Open `sps_sniffer/sps_sniffer.ino`. At the top, change `WIFI_PASSWORD` to your own (at least 8 characters).
+3. Select the board **ESP32S3 Dev Module** and upload.
+4. To check it's working, open Serial Monitor at 115200 baud and look for `# sps_sniffer ready: 500 kbit/s, listen-only`.
    - If nothing appears, set **Tools → USB CDC On Boot → Enabled** and upload again.
-4. Close Serial Monitor before capturing. Only one program can use the port at a time.
+   - Close Serial Monitor afterwards, before capturing with `sps_log.py`. Only one program can use the port at a time.
+
+## Reading it on your phone
+
+1. Power the board. On your phone, join the Wi-Fi network **sps-sniffer** with your password.
+   - The network has no internet. If your phone asks, choose to stay connected.
+2. Open **http://192.168.4.1** in Safari or Chrome.
+   - If the page doesn't load, turn mobile data off while you use it. Some phones send traffic over mobile data when the Wi-Fi has no internet.
+3. The page fills in as frames arrive and decodes them as they come in. Requests are blue, replies green, refusals red.
+4. **Add note** puts a marker in the log, such as "setting 2 run 1". Use one before each SPS run so the runs are easy to tell apart.
+5. **Download** saves the log as a file (on an iPhone it goes to Files → Downloads). It decodes with `sps_log.py` on a computer, notes included.
+6. **New run** clears the log. Download first if you want to keep it.
+
+The board holds about 2,800 lines, which is plenty for many SPS runs. When it's full, the page says so: download the log, then start a new run.
 
 ## Bench test (optional, no car needed)
 
@@ -54,44 +76,47 @@ You need a female OBD socket breakout for the SPS to plug into, and a 12 V suppl
 
 1. Turn the T-2CAN's termination on. It's the only resistor on this short bus.
 2. In the sketch, set `BENCH_MODE = true` and upload. A CAN sender keeps resending a frame until something acknowledges it, so on the bench the T-2CAN has to do that job. It still sends nothing of its own.
-3. Start a capture to `bench.log`, set the dial to a setting, and power up the SPS.
+3. Open the phone page (or start a laptop capture), set the dial to a setting, and power up the SPS.
 4. Expect its opening request, then retries or an error beep, because no ECU answers.
 5. Set `BENCH_MODE = false` and upload again before using the board in the car.
 
-## Recording
+## Recording in the car
 
 Keep the engine off throughout.
 
 1. Plug the splitter into the car and connect the T-2CAN to one socket. Leave the other socket empty for now.
-2. Record a baseline:
-   ```
-   python sps_log.py capture --port COM5 --out baseline.log
-   ```
-   - The port is `COMx` on Windows (see Device Manager), `/dev/cu.usbmodem…` on a Mac, or `/dev/ttyACM0` on Linux.
-   - Turn the ignition on, wait 30 s, turn it off, then press Ctrl+C.
-   - On MQB cars the OBD bus is normally silent when no tester is connected. Anything in this log is background traffic to ignore later.
-3. For each run, start a new capture file, for example `setting2_run1.log`. Then do the normal SPS procedure with the SPS in the splitter's other socket:
+2. Record a baseline: turn the ignition on, wait 30 s, then turn it off.
+   - On MQB cars the OBD bus is normally silent when no tester is connected. Anything that shows up here is background traffic to ignore later.
+3. For each run, add a note on the phone (or start a new laptop capture file). Then do the normal SPS procedure with the SPS in the splitter's other socket:
    - turn the ignition on and wait 10 s
    - set the dial and plug in the SPS
    - wait for the beep, then unplug it
    - turn the ignition off and wait 10 s
-   - stop the capture
 4. Record setting 2 twice, then setting 3 twice, then finish on the setting you drive on.
    - Two runs per setting show which bytes change every time (such as a security seed) and which change with the setting.
    - If you also record anti-theft, switch back to a driving setting before you drive.
+5. Download the log from the phone.
+
+On a laptop instead, record each run to its own file and stop each capture with Ctrl+C:
+
+```
+python sps_log.py capture --port COM5 --out setting2_run1.log
+```
+
+The port is `COMx` on Windows (see Device Manager), `/dev/cu.usbmodem…` on a Mac, or `/dev/ttyACM0` on Linux.
 
 ### If nothing shows up
 
 - **`# bus_errors=` keeps climbing during a run:** the wiring, termination or bit rate is wrong.
 - **No lines appear at all during an SPS run:** check the wiring first. If it's correct, swap `CAN_TX_PIN` and `CAN_RX_PIN` in the sketch and upload again.
 
-## Decoding
+## Decoding on a computer
 
 ```
-python sps_log.py decode setting2_run1.log
+python sps_log.py decode sps-run1.log
 ```
 
-To compare two runs, strip the timestamps and diff the results:
+Notes appear as `---- setting 2 run 1` lines. To compare two runs, decode each without timestamps and diff the results:
 
 ```
 python sps_log.py decode --no-time setting2_run1.log > s2.txt
