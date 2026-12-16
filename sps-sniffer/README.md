@@ -39,6 +39,25 @@ A CAN bus needs 120 Ω at each end. Check before connecting:
    - If nothing appears, set **Tools → USB CDC On Boot → Enabled** and upload again.
 4. Close Serial Monitor before capturing. Only one program can use the port at a time.
 
+## Bench test (optional, no car needed)
+
+The SPS takes its power from OBD pin 16, so you can see the first message it sends on the desk. This also proves the logger works before you take it to the car.
+
+You need a female OBD socket breakout for the SPS to plug into, and a 12 V supply of at least 0.5 A.
+
+| SPS socket pin | Connect to |
+|---|---|
+| 16 | +12 V |
+| 4 and 5 | 0 V, and CAN2 GND on the T-2CAN |
+| 6 | CAN2 H |
+| 14 | CAN2 L |
+
+1. Turn the T-2CAN's termination on. It's the only resistor on this short bus.
+2. In the sketch, set `BENCH_MODE = true` and upload. A CAN sender keeps resending a frame until something acknowledges it, so on the bench the T-2CAN has to do that job. It still sends nothing of its own.
+3. Start a capture to `bench.log`, set the dial to a setting, and power up the SPS.
+4. Expect its opening request, then retries or an error beep, because no ECU answers.
+5. Set `BENCH_MODE = false` and upload again before using the board in the car.
+
 ## Recording
 
 Keep the engine off throughout.
@@ -92,3 +111,16 @@ diff s2.txt s3.txt        (Windows: fc s2.txt s3.txt)
 | `REFUSED ...` | A request the ECU rejected. `responsePending` just means "wait" |
 
 Sending messages to the car is a separate step. Work out what the SPS does before trying it, because a wrong write to a tuned ECU may need your dealer to fix.
+
+## About the SPS hardware
+
+From photos of an opened SPS (PCB marked "(c) Revo Developments Ltd. 2008"):
+
+- **Microchip PIC18F4550:** the processor. It has USB built in, which serves the USB-B port used by Revo's PC software and for firmware updates.
+- **Microchip MCP2515:** a standalone CAN controller connected to the PIC. It's the same chip as CAN1 on the T-2CAN, so the SPS sends ordinary CAN frames that this logger can record.
+- **24 MHz crystal:** the PIC's clock, which it multiplies up to run USB.
+- **Two 8-pin chips beside the OBD pins (markings unreadable):** almost certainly line transceivers. One would be for CAN, and probably one for K-line, the single-wire serial bus on older cars that gave the "serial port switch" its name.
+- **U3:** a voltage regulator that powers the board from the car's 12 V.
+- **Square metal part next to U3:** probably the buzzer.
+
+The label on that unit reads, as far as the photo allows: 0 Communications, 1 Stock, 2 Performance A, 3 Performance B, 4 Performance C, 5 Anti-theft ON, 6 Anti-theft OFF, 9 Firmware update. Labels vary with the software the dealer set up.
